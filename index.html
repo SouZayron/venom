@@ -102,10 +102,15 @@ input[type=range]{width:100%;height:3px;margin:0;display:block;accent-color:#e4e
 .foot a:hover{color:#fff}
 
 /* ===== Composição (foto + simbionte) ao lado direito ===== */
-.combo{position:fixed;top:50%;left:calc(50% + 150px);right:auto;width:calc(min(86vh * .8413,(100vw - 560px) / 2 + 130px) * 1.2);aspect-ratio:1150/1367;transform:translateY(-50%);pointer-events:none;z-index:1;visibility:hidden}
+.combo{position:fixed;top:50%;left:calc(50% + 150px);right:auto;width:calc(min(86vh * .8413,(100vw - 560px) / 2 + 130px) * 1.2);aspect-ratio:1150/1367;transform:translateY(-50%);pointer-events:none;z-index:1}
 .combo .ci{position:absolute;inset:0}
-.combo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;will-change:transform,opacity,filter}
+.combo .ci.out{opacity:0;filter:blur(14px);transform:translateY(-14px) scale(1.04);transition:opacity 1.2s ease-in,filter 1.2s ease-in,transform 1.2s ease-in}
+.combo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0}
 .combo .cv{transform-origin:50% 60%}
+.combo img,.combo canvas{transition:filter .6s ease-out}
+.combo img.zap,.combo canvas.zap{filter:brightness(2.3) contrast(1.2);transition:none}
+.combo canvas.cvfx{position:absolute;left:21.043%;top:8.559%;width:42.696%;height:63.497%;opacity:0;pointer-events:none}
+.combo.fx .cv{display:none}
 .combo.l{left:auto;right:calc(50% + 150px)}
 @media(max-width:1000px){.combo{left:auto;right:-12vw;top:auto;bottom:4vh;transform:none;width:min(103vw,672px);z-index:3}.combo.l{right:auto;left:-12vw}}
 
@@ -2250,6 +2255,103 @@ void main(){
      RELÂMPAGO + COMPOSIÇÃO (foto -> simbionte cai em cima -> some)
      ===================================================== */
   const sky = $('.sky'), combo = $('#combo'), ci = $('#ci'), cf = $('#cf'), cvn = $('#cv');
+
+  /* ---------- Borda viva do simbionte (WebGL) ---------- */
+  const fx = (() => {
+    // recorte da área do simbionte na imagem 1150x1367 (com margem)
+    const CX = 242, CY = 117, CW = 491, CH = 868;
+    const c = document.createElement('canvas');
+    c.className = 'cvfx'; c.width = CW; c.height = CH; c.setAttribute('aria-hidden', 'true');
+    let g;
+    try { g = c.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false }); } catch (e) {}
+    if (!g) return null;
+    const hasD = !!g.getExtension('OES_standard_derivatives');
+    const fs = `${hasD ? '#extension GL_OES_standard_derivatives : enable\n' : ''}precision mediump float;
+uniform sampler2D uTex;uniform vec2 uPx;uniform float uT;uniform float uK;varying vec2 vUv;
+float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}
+void main(){
+  vec2 uv=vUv;
+  float aMin=1.,aMax=0.,aSum=0.;
+  for(int i=0;i<12;i++){float an=float(i)*.5236;vec2 o=vec2(cos(an),sin(an))*15.*uPx;float a=texture2D(uTex,uv+o).a;aMin=min(aMin,a);aMax=max(aMax,a);aSum+=a;}
+  float a0=texture2D(uTex,uv).a;
+  float aAvg=(aSum+a0)/13.;
+  float edge=clamp((aMax-aMin)*1.3,0.,1.);
+  float sharp=smoothstep(.3,.6,edge);
+  vec2 w=vec2(ns(uv*vec2(16.,9.)+vec2(0.,uT*.9)),ns(uv*vec2(16.,9.)+vec2(7.3,-uT*.8)))-.5;
+  vec4 c=texture2D(uTex,uv+w*uPx*6.*sharp*uK);
+  float a=c.a;
+  vec3 col=c.rgb*a;
+  // gosma preta e brilhante escorrendo pela borda (mesmo visual do botão Entrar)
+  float n1=ns(vUv*vec2(24.,16.)+vec2(uT*.35,-uT*.5));
+  float n2=ns(vUv*vec2(58.,40.)+vec2(-uT*.6,uT*.45));
+  float gf=aAvg+((n1-.5)*.8+(n2-.5)*.25)*sharp;
+  float gc=smoothstep(.34,.40,gf)*sharp*min(uK,1.);
+  float h=smoothstep(.34,.85,gf);
+  vec2 gr=vec2(0.);
+  #ifdef GL_OES_standard_derivatives
+  gr=vec2(dFdx(h),-dFdy(h))*13.;
+  #endif
+  vec3 n=normalize(vec3(-gr,1.));
+  vec3 V=vec3(0.,0.,1.);
+  vec3 H1=normalize(normalize(vec3(-.45,-.62,.65))+V);
+  vec3 H2=normalize(normalize(vec3(.6,.55,.6))+V);
+  float sp=pow(max(dot(n,H1),0.),60.)*1.5;
+  float sp2=pow(max(dot(n,H2),0.),36.)*.3;
+  float fr=pow(1.-n.z,2.5);
+  vec3 gcol=vec3(.008,.009,.014)+vec3(.80,.87,1.)*sp+vec3(.45,.56,.9)*sp2+vec3(.22,.3,.55)*fr*.45;
+  col=col*(1.-gc)+min(gcol,vec3(1.))*gc;a=a+gc*(1.-a);
+  // filamentos escuros saindo da borda
+  float outs=(1.-smoothstep(.04,.3,a))*smoothstep(.35,.8,aMax);
+  float f1=ns(vec2(vUv.x*80.,vUv.y*55.)+vec2(uT*1.1,-uT*.6));
+  float strand=smoothstep(.05,0.,abs(f1-.5))*outs*uK;
+  col=col*(1.-strand*.9)+vec3(.01,.011,.016)*strand*.9;a=a+strand*.9*(1.-a);
+  gl_FragColor=vec4(clamp(col,0.,1.),clamp(a,0.,1.));
+}`;
+    const vs = 'attribute vec2 a;varying vec2 vUv;void main(){vUv=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}';
+    const mk = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); return s; };
+    let pr;
+    try { pr = g.createProgram(); g.attachShader(pr, mk(g.VERTEX_SHADER, vs)); g.attachShader(pr, mk(g.FRAGMENT_SHADER, fs)); g.linkProgram(pr); if (!g.getProgramParameter(pr, g.LINK_STATUS)) throw new Error('link'); }
+    catch (e) { console.warn('borda do simbionte sem WebGL', e); return null; }
+    g.useProgram(pr);
+    const bf = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, bf);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+    const al = g.getAttribLocation(pr, 'a'); g.enableVertexAttribArray(al); g.vertexAttribPointer(al, 2, g.FLOAT, false, 0, 0);
+    const u = {}; ['uTex', 'uPx', 'uT', 'uK'].forEach(n => u[n] = g.getUniformLocation(pr, n));
+    const tex = g.createTexture();
+    let ready = false, running = false, t0 = 0, kick = 0;
+    function upload() {
+      const oc = document.createElement('canvas'); oc.width = CW; oc.height = CH;
+      oc.getContext('2d').drawImage(cvn, CX, CY, CW, CH, 0, 0, CW, CH);
+      g.bindTexture(g.TEXTURE_2D, tex);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, oc);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+      g.uniform1i(u.uTex, 0); g.uniform2f(u.uPx, 1 / CW, 1 / CH);
+      g.viewport(0, 0, CW, CH); g.clearColor(0, 0, 0, 0);
+      ready = true;
+      ci.insertBefore(c, cvn.nextSibling);
+      combo.classList.add('fx');
+    }
+    (cvn.decode ? cvn.decode() : Promise.resolve()).then(() => { try { upload(); } catch (e) { console.warn(e); } }).catch(() => {});
+    function frame(now) {
+      if (!running) return;
+      requestAnimationFrame(frame);
+      const s = (now - t0) / 1000;
+      kick *= .985;
+      g.clear(g.COLOR_BUFFER_BIT);
+      g.uniform1f(u.uT, reduce ? 1 : s); g.uniform1f(u.uK, .9 + kick);
+      g.drawArrays(g.TRIANGLES, 0, 3);
+    }
+    return {
+      get ok() { return ready; }, canvas: c,
+      start() { if (!ready || running) return; running = true; t0 = performance.now(); kick = .6; requestAnimationFrame(frame); },
+      stop() { running = false; }
+    };
+  })();
+  const ov = () => (fx && fx.ok ? fx.canvas : cvn); // elemento do simbionte que aparece por cima
+
   let busy = false;
   function drawBolt(tx, ty) {
     const w = innerWidth, h = innerHeight;
@@ -2289,47 +2391,48 @@ void main(){
     setTimeout(bolt, 9000 + Math.random() * 6000);
   }
 
+  function zap(el, ms) { el.classList.add('zap'); void el.offsetWidth; setTimeout(() => el.classList.remove('zap'), ms); }
   function runCombo() {
     busy = true;
-    [cf, cvn, ci].forEach(el => el.getAnimations().forEach(a => a.cancel()));
-    combo.style.visibility = 'visible';
+    const vEl = ov();
+    [cf, vEl, ci].forEach(el => el.getAnimations().forEach(a => a.cancel()));
     // 1) a foto aparece com o clarão do raio
-    cf.animate([
-      { opacity: 0, filter: 'brightness(3) blur(8px)', transform: 'scale(1.05)' },
-      { opacity: 1, filter: 'brightness(2.4) blur(2px)', offset: .12 },
+    cf.style.opacity = '0'; vEl.style.opacity = '0';
+    zap(cf, 420);
+    const fa = cf.animate([
+      { opacity: 0, transform: 'scale(1.05)' },
+      { opacity: 1, offset: .12 },
       { opacity: .2, offset: .22 },
-      { opacity: 1, filter: 'brightness(1.5) blur(0px)', offset: .34 },
-      { opacity: 1, filter: 'brightness(1) blur(0px)', transform: 'scale(1)' }
-    ], { duration: 950, easing: 'ease-out', fill: 'forwards', delay: 60 });
+      { opacity: 1, offset: .34 },
+      { opacity: 1, transform: 'scale(1)' }
+    ], { duration: 950, easing: 'ease-out', delay: 60 });
+    fa.onfinish = () => { cf.style.opacity = '1'; };
     // 2) o simbionte surge como um relâmpago em cima da foto (mesmo tamanho = encaixe exato)
     setTimeout(() => {
       const r = ci.getBoundingClientRect();
       drawBolt(Math.min(innerWidth - 20, r.left + r.width * .45), Math.max(60, r.top + r.height * .2));
-      cvn.animate([
-        { opacity: 0, filter: 'brightness(4) contrast(1.4) drop-shadow(0 0 0 #9fb4ff00)' },
-        { opacity: 1, filter: 'brightness(3.2) contrast(1.3) drop-shadow(0 0 24px #b8c8ff)', offset: .05 },
-        { opacity: 0, offset: .12 },
-        { opacity: .9, filter: 'brightness(2.4) contrast(1.2) drop-shadow(0 0 18px #b8c8ff)', offset: .2 },
-        { opacity: .1, offset: .28 },
-        { opacity: 1, filter: 'brightness(1.8) contrast(1.1) drop-shadow(0 0 14px #9fb4ffaa)', offset: .36 },
-        { opacity: .55, offset: .44 },
-        { opacity: 1, filter: 'brightness(1.25) contrast(1) drop-shadow(0 0 8px #9fb4ff55)', offset: .6 },
-        { opacity: 1, filter: 'brightness(1) contrast(1) drop-shadow(0 0 0 #9fb4ff00)' }
-      ], { duration: 1100, easing: 'linear', fill: 'forwards' });
-      cf.animate([{ filter: 'brightness(1.9)' }, { filter: 'brightness(1)' }], { duration: 500, easing: 'ease-out' });
+      if (fx && vEl === fx.canvas) fx.start();
+      zap(vEl, 380); zap(cf, 260);
+      const va = vEl.animate([
+        { opacity: 0 }, { opacity: 1, offset: .05 }, { opacity: 0, offset: .12 },
+        { opacity: .9, offset: .2 }, { opacity: .1, offset: .28 }, { opacity: 1, offset: .36 },
+        { opacity: .55, offset: .44 }, { opacity: 1, offset: .6 }, { opacity: 1 }
+      ], { duration: 1100, easing: 'linear' });
+      vEl.style.opacity = '1';   // garante que fica visível mesmo se a animação falhar
+      va.onfinish = () => { vEl.style.opacity = '1'; };
       ci.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-5px,2px)' }, { transform: 'translate(4px,-2px)' }, { transform: 'translate(-2px,1px)' }, { transform: 'translate(0,0)' }], { duration: 320, easing: 'ease-out' });
     }, 1500);
-    // 3) a composição some
+    // 3) a composição some (por classe CSS; depois tudo volta ao estado inicial)
     setTimeout(() => {
-      const out = ci.animate([
-        { opacity: 1, filter: 'blur(0px)', transform: 'none' },
-        { opacity: 0, filter: 'blur(14px)', transform: 'translateY(-14px) scale(1.04)' }
-      ], { duration: 1200, easing: 'ease-in', fill: 'forwards' });
-      out.onfinish = () => {
-        combo.style.visibility = 'hidden';
-        [cf, cvn, ci].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+      ci.classList.add('out');
+      setTimeout(() => {
+        [cf, vEl, ci].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+        cf.style.opacity = ''; vEl.style.opacity = '';
+        ci.classList.remove('out');
+        void ci.offsetWidth;
+        if (fx) fx.stop();
         busy = false;
-      };
+      }, 1300);
     }, 5600);
   }
 
