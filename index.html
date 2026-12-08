@@ -165,7 +165,7 @@ input[type=range]{width:100%;height:3px;margin:0;display:block;accent-color:#e4e
 <div class="tl"><input id="bar" type="range" min="0" max="100" value="0" step="0.1" aria-label="Posição da música" disabled><div class="tm"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
 </section>
 </article>
-<footer class="foot">Feito por Enigm4tico <span>|</span> <a href="https://xat.com/altavibe" target="_blank" rel="noopener">xat.com/altavibe</a></footer>
+<footer class="foot">Feito por ZARK <span>|</span> <a href="https://xat.com/Rav" target="_blank" rel="noopener">xat.com/Rav</a></footer>
 </main>
 
 <audio id="audio" preload="auto" loop></audio>
@@ -2223,22 +2223,22 @@ void main(){
     if (entered) return;
     entered = true;
     initAnalyser();
-    // voz "WE ARE VENOM" no início da transição; a música entra quando a voz termina
+    // voz "WE ARE VENOM" + música começam juntas no clique;
+    // a música fica um pouco mais baixa enquanto a voz fala e depois sobe
     const vox = $('#vox');
     vox.volume = 1;
-    let musicIn = false;
-    const startMusic = () => {
-      if (musicIn) return; musicIn = true;
-      try { audio.currentTime = 0; } catch (e) {}
-      audio.muted = false; audio.volume = 0;
-      if (audio.paused) audio.play().catch(arm);
+    audio.muted = false;
+    audio.volume = 0.32;
+    audio.play().catch(arm);
+    vox.play().catch(() => {});
+    let raised = false;
+    const raise = () => {
+      if (raised) return; raised = true;
       const t0 = performance.now();
-      (function fade(now) { const k = Math.min(1, (now - t0) / 1400); audio.volume = 0.6 * k; if (k < 1) requestAnimationFrame(fade); })(t0);
+      (function up() { const k = Math.min(1, Math.max(0, (performance.now() - t0) / 1200)); audio.volume = 0.32 + 0.28 * k; if (k < 1) requestAnimationFrame(up); })();
     };
-    audio.muted = true;                 // destrava o áudio no clique (iOS) sem sobrepor a voz
-    audio.play().catch(() => {});
-    vox.addEventListener('ended', startMusic, { once: true });
-    vox.play().then(() => setTimeout(startMusic, 4500)).catch(startMusic);
+    vox.addEventListener('ended', raise, { once: true });
+    setTimeout(raise, 4500);
     fillStart = performance.now();
     btn.style.pointerEvents = 'none';
     setTimeout(() => { document.body.classList.add('entered'); gate.classList.add('out'); }, 700);
@@ -2278,13 +2278,8 @@ void main(){
   }
   function flash() { zapBg(innerWidth / 2); sky.classList.remove('flash'); void sky.offsetWidth; sky.classList.add('flash'); }
 
-  let lastSide = null, sameRun = 0;
-  function pickSide() {
-    let left = Math.random() < .5;
-    if (lastSide !== null && left === lastSide && sameRun >= 1) left = !left; // no máximo 2 vezes seguidas do mesmo lado
-    sameRun = left === lastSide ? sameRun + 1 : 0; lastSide = left;
-    combo.classList.toggle('l', left);
-  }
+  let nextLeft = false; // começa na direita e depois vai alternando: direita, esquerda, direita...
+  function pickSide() { combo.classList.toggle('l', nextLeft); nextLeft = !nextLeft; }
   function bolt() {
     if (!busy) pickSide();
     const r = ci.getBoundingClientRect();
